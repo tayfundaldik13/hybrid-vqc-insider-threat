@@ -127,3 +127,15 @@ statistics_output/
 !spedia/data/logs_SPEDIA_annotated_en.csv
 *.tar.gz
 *.bak
+# final results and figures of the paper
+!results_final_0.5/
+!results_final_0.5/**/
+!results_final_0.5/**/*.json
+!results_ablation/
+!results_ablation/*.json
+!results_ablation/*.md
+!results_ablation/*.npz
+!figures/
+!figures/*.png
+!results/results_ablation/*.md
+!results/results_ablation/*.npz

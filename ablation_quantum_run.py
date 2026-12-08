@@ -18,8 +18,8 @@ from src.utils import (
 )
 
 BASE_DIR    = os.path.dirname(os.path.abspath(__file__))
-RESULTS_DIR = os.path.join(BASE_DIR, "results_ablation")
-BASELINE_JSON = os.path.join(BASE_DIR, "results_3", "quantum", "quantum_results.json")
+RESULTS_DIR = os.path.join(BASE_DIR, "results", "results_ablation")
+BASELINE_JSON = os.path.join(BASE_DIR, "results", "cert_r4.2", "quantum_results.json")
 
 LR         = 0.010438
 EPOCHS     = 40
@@ -113,12 +113,12 @@ def run_ablation():
     peak_mem  = mem_start
 
     data_sizes = config.DATA_SIZES
-    seeds      = config.SEEDS
+    seeds      = ([int(x) for x in os.environ["ABL_SEEDS"].split(",")] if os.environ.get("ABL_SEEDS") else config.SEEDS)
     n_outer    = config.N_OUTER_FOLDS
     total_pool = sum(data_sizes)
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    json_path = os.path.join(RESULTS_DIR, "quantum_ablation_results.json")
+    json_path = os.path.join(RESULTS_DIR, "quantum_ablation_results" + ("_seed" + os.environ["ABL_SEEDS"].replace(",", "_") if os.environ.get("ABL_SEEDS") else "") + ".json")
 
     if os.path.exists(json_path):
         with open(json_path) as f:
@@ -170,6 +170,8 @@ def run_ablation():
             all_results[cfg_name][seed_key] = {}
 
             for stage_idx, data_size in enumerate(data_sizes):
+                if data_size != 500:
+                    continue
                 stage_start = time.time()
                 sz_key = str(data_size)
                 print(f"\n  {'='*50}")
@@ -198,6 +200,10 @@ def run_ablation():
                         seed
                     )
 
+                    _pd = os.path.join(RESULTS_DIR, "predictions")
+                    os.makedirs(_pd, exist_ok=True)
+                    np.savez_compressed(os.path.join(_pd, f"{cfg_name}_seed{seed}_size{data_size}_fold{outer_idx}.npz"),
+                                        y_true=targets, y_prob=probs, y_pred=preds, test_idx=outer_test_idx)
                     current_rss = _proc.memory_info().rss
                     if current_rss > peak_mem:
                         peak_mem = current_rss

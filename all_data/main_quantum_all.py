@@ -49,16 +49,6 @@ CHECKPOINT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check
 STAGE_KEY = "all"
 
 
-def find_f1_max_threshold(probs: np.ndarray, targets: np.ndarray) -> float:
-    best_t, best_f1 = 0.5, 0.0
-    for t in np.linspace(0.10, 0.90, 81):
-        preds = (probs >= t).astype(float)
-        f1 = f1_score(targets, preds, zero_division=0)
-        if f1 > best_f1:
-            best_f1, best_t = f1, float(t)
-    return best_t
-
-
 def set_all_seeds(seed: int):
     random.seed(seed)
     np.random.seed(seed)
@@ -111,7 +101,6 @@ def run_inner_optuna(outer_train_emb, outer_train_labels, seed, n_trials):
         with torch.no_grad():
             probs = torch.sigmoid(model(X_val)).cpu().numpy().flatten()
             preds = (probs > 0.5).astype(float)
-        trial.set_user_attr("val_probs", probs.tolist())
         return f1_score(y_val.numpy(), preds, zero_division=0)
 
     study = optuna.create_study(
@@ -120,9 +109,7 @@ def run_inner_optuna(outer_train_emb, outer_train_labels, seed, n_trials):
     )
     study.optimize(objective, n_trials=n_trials, show_progress_bar=False)
 
-    best_val_probs = np.array(study.best_trial.user_attrs["val_probs"])
-    best_threshold = find_f1_max_threshold(best_val_probs, y_val.numpy())
-    return study.best_params, best_threshold
+    return study.best_params
 
 
 def train_one_fold(model, optimizer, loss_fn, train_dl, X_test, y_test,
@@ -236,7 +223,6 @@ def run_quantum_pipeline():
             "total_latency_s": [], "total_mem_mb": [], "n_params": []
         }
         fold_shapiro_ps  = []
-        fold_thresholds  = []
         best_outer_score = -1.0
         stage_start      = time.time()
 
@@ -263,7 +249,7 @@ def run_quantum_pipeline():
             mem_fold_start = _proc.memory_info().rss
 
             opt_start = time.time()
-            best_params, best_threshold = run_inner_optuna(
+            best_params = run_inner_optuna(
                 full_embeddings[outer_train_idx],
                 full_labels[outer_train_idx],
                 seed=seed,
@@ -273,8 +259,7 @@ def run_quantum_pipeline():
             print(f"     Optuna ({qconfig.OPTUNA_INNER_TRIALS} trials, {opt_time:.0f}s): "
                   f"lr={best_params['lr']:.5f}  "
                   f"bs={best_params['batch_size']}  "
-                  f"ep={best_params['epochs']}  "
-                  f"threshold={best_threshold:.2f}")
+                  f"ep={best_params['epochs']}")
 
             X_out_train = torch.tensor(full_embeddings[outer_train_idx], dtype=torch.float32)
             X_out_test  = torch.tensor(full_embeddings[outer_test_idx],  dtype=torch.float32)
@@ -319,7 +304,7 @@ def run_quantum_pipeline():
             outer_metrics, targets, preds, outer_probs = train_one_fold(
                 model, optimizer, loss_fn, outer_dl,
                 X_out_test, y_out_test, best_params["epochs"],
-                threshold=best_threshold,
+                threshold=0.5,
                 X_val=X_qval, y_val=y_qval, val_loss_fn=q_val_loss_fn,
                 patience=config.EARLY_STOP_PATIENCE,
                 min_delta=config.EARLY_STOP_MIN_DELTA,
@@ -330,7 +315,6 @@ def run_quantum_pipeline():
             if current_rss > peak_mem:
                 peak_mem = current_rss
             outer_metrics["total_mem_mb"] = max(0.0, (current_rss - mem_fold_start) / 1024 / 1024)
-            fold_thresholds.append(best_threshold)
 
             if outer_metrics["f1"] > best_outer_score:
                 best_outer_score = outer_metrics["f1"]
@@ -375,9 +359,6 @@ def run_quantum_pipeline():
         if len(f1_scores) >= 3:
             _, p_sh = sp_stats.shapiro(f1_scores)
             fold_shapiro_ps.append(p_sh)
-
-        mean_threshold = float(np.mean(fold_thresholds)) if fold_thresholds else 0.5
-        print(f"   Mean F1-max threshold (folds): {mean_threshold:.3f}")
 
         print_stage_report(STAGE_KEY, seed, stage_metrics,
                            fold_shapiro_ps=fold_shapiro_ps, mann_whitney_p=1.0)

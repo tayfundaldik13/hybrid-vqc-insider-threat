@@ -69,12 +69,11 @@ def worker(seed: int, outer_idx: int):
     mem_fold_start = proc.memory_info().rss
 
     opt_start = time.time()
-    best_params, best_threshold = mq.run_inner_optuna(
+    best_params = mq.run_inner_optuna(
         full_embeddings[outer_train_idx], full_labels[outer_train_idx],
         seed=seed, n_trials=n_trials)
     opt_time = time.time() - opt_start
-    print(f"   Optuna ({n_trials} trials, {opt_time:.0f}s): {best_params} "
-          f"threshold={best_threshold:.2f}", flush=True)
+    print(f"   Optuna ({n_trials} trials, {opt_time:.0f}s): {best_params}", flush=True)
 
     X_out_train = torch.tensor(full_embeddings[outer_train_idx], dtype=torch.float32)
     X_out_test  = torch.tensor(full_embeddings[outer_test_idx],  dtype=torch.float32)
@@ -112,7 +111,7 @@ def worker(seed: int, outer_idx: int):
     t_start = time.time()
     outer_metrics, targets, preds, outer_probs = mq.train_one_fold(
         model, optimizer, loss_fn, outer_dl, X_out_test, y_out_test,
-        best_params["epochs"], threshold=best_threshold,
+        best_params["epochs"], threshold=0.5,
         X_val=X_qval, y_val=y_qval, val_loss_fn=q_val_loss_fn,
         patience=config.EARLY_STOP_PATIENCE, min_delta=config.EARLY_STOP_MIN_DELTA)
     fold_time = time.time() - t_start
@@ -128,7 +127,6 @@ def worker(seed: int, outer_idx: int):
                         test_idx=outer_test_idx)
 
     out = {"metrics": {k: float(v) for k, v in outer_metrics.items()},
-           "threshold": float(best_threshold),
            "best_params": best_params,
            "opt_time_s": opt_time, "fold_time_s": fold_time}
     tmp = _fold_json(seed, outer_idx) + ".tmp"
@@ -174,8 +172,6 @@ def aggregate(seeds):
 
         f1s = stage_metrics["f1"]
         shapiro = [sp_stats.shapiro(f1s)[1]] if len(f1s) >= 3 else []
-        print(f"\nSeed {seed}: mean F1-max threshold = "
-              f"{np.mean([fd['threshold'] for fd in folds]):.3f}")
         print_stage_report(STAGE_KEY, seed, stage_metrics,
                            fold_shapiro_ps=shapiro, mann_whitney_p=1.0)
 

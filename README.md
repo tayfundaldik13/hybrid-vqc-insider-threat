@@ -1,6 +1,6 @@
 # Reliable Insider Threat Detection Under Data Scarcity: A Hybrid Variational Quantum Classifier
 
-Code and per-fold results for the paper by Fatih Şahin and Erdoğan Tayfun Daldık (IEEE Access, under review).
+Code and per-fold results for the paper by Fatih Şahin and Erdoğan Tayfun Daldık (IEEE Access, accepted).
 
 The Hybrid-VQC maps 16 PCA components of daily user behavior to a 9-qubit amplitude-encoded state, processes it with a StronglyEntanglingLayers ansatz, and classifies the Pauli-Z expectation values with a small classical head and learned temperature scaling. It is compared with nine classical baselines on CERT r4.2, CERT r5.2, and SPEDIA at training sizes of 50, 100, 250, and 500 samples, and on the full CERT r4.2 dataset. All quantum results come from noiseless state-vector simulation.
 
@@ -21,13 +21,14 @@ The temperature T is a learned parameter (initial value 1.5, clamped to [0.5, 10
 
 ## Baselines
 
-Naive Bayes, linear SVM, BiLSTM (Singh et al.), Random Forest, XGBoost, MLP, Transformer encoder, ResHybNet, and SCARF (self-supervised). All models receive the same 16 PCA features and the same outer folds.
+Naive Bayes, SVM, BiLSTM (Singh et al.), Random Forest, XGBoost, MLP, Transformer encoder, ResHybNet, and SCARF (self-supervised). All models receive the same 16 PCA features and the same outer folds.
 
 ## Protocol
 
 - 10 random seeds (42 to 51) x 5 outer folds = 50 paired observations per model, dataset, and training size.
 - Inner Optuna search (TPE, 10 trials for the Hybrid-VQC) on a 75/25 split of each outer training fold; the Hybrid-VQC inner search tunes learning rate, batch size, and number of epochs. The architecture is fixed by the global search.
 - Classical baseline hyperparameters are in the `config.py` files.
+- Decision threshold: all models assign a sample to the threat class when its predicted probability is at least 0.5. Every Hybrid-VQC script (`main_quantum.py`, `parallel_quantum.py`, `all_data/main_quantum_all.py`, `all_data/parallel_quantum_all.py`) uses `threshold=0.5`; the inner Optuna search tunes only learning rate, batch size, and number of epochs.
 - Statistics: two-sided Wilcoxon signed-rank tests on the 50 paired values, Benjamini-Hochberg correction over all 324 tests, Cohen's d, mean ranks, and Shapiro-Wilk tests.
 
 ## Repository structure
@@ -38,13 +39,15 @@ main_*.py            CERT r4.2 progressive experiments, one script per model
 parallel_quantum.py  parallel runner for the Hybrid-VQC (worker / aggregate)
 run_parallel_quantum.sh, quantum_status.sh
 optuna/              hyperparameter search scripts for CERT r4.2
-ablation_quantum.py  ablation study on CERT r4.2
+ablation_quantum_run.py  ablation study on CERT r4.2 at n = 500 (one process per seed via ABL_SEEDS), results in results/results_ablation/
 preprocess_behavioral.py  CERT r4.2 feature extraction
 r5.2/                CERT r5.2 (same layout: src/, main_*.py, optuna/, preprocess)
 spedia/              SPEDIA (same layout: src/, main_*.py, optuna/, preprocess_spedia.py)
 all_data/            full-data CERT r4.2 experiment (main_*_all.py, parallel runner, status_parallel.sh)
-stats/paper_statistics.py  reproduces the statistical tables from the result files
-results/             per-fold results used in the paper
+stats/paper_statistics.py  all summary and statistical tables of the paper, written to results/paper_numbers.json
+results/             per-fold results used in the paper (baselines and Hybrid-VQC at threshold 0.5)
+results/results_ablation/  ablation study (CERT r4.2, n = 500): per-fold results, ablation_table.md, test-fold probabilities
+figures/             figures of the paper (600 dpi)
 data/                preprocessed CERT r4.2 features (Git LFS); r5.2/data/ and spedia/data/ hold the other datasets
 ```
 
@@ -77,13 +80,13 @@ Each dataset folder has an `optuna/` folder with one search script per model, ru
 ## Statistics
 
 ```
-python stats/paper_statistics.py --r42 results/cert_r4.2 --r52 results/cert_r5.2 --spedia results/spedia
+python stats/paper_statistics.py
 ```
 
-This prints the Wilcoxon summary, the Cohen's d tables, the mean ranks, and the Shapiro-Wilk tests reported in the paper, and writes all 324 test results to `statistics_output/wilcoxon_all_tests.csv`.
+This reads the per-fold results in `results/` and writes `results/paper_numbers.json`: per-model means and standard deviations of all metrics, per-fold confusion counts, fold-level and seed-level Wilcoxon tests with Benjamini-Hochberg correction, Cohen's d, seed-level bootstrap confidence intervals, mean ranks, and Shapiro-Wilk tests.
 
 ## Citation
 
 ```
-F. Şahin and E. T. Daldık, "Reliable Insider Threat Detection Under Data Scarcity: A Hybrid Variational Quantum Classifier," IEEE Access, under review.
+F. Şahin and E. T. Daldık, "Reliable Insider Threat Detection Under Data Scarcity: A Hybrid Variational Quantum Classifier," IEEE Access, accepted.
 ```

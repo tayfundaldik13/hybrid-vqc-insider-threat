@@ -78,10 +78,10 @@ def worker(seed: int, stage_idx: int, outer_idx: int):
     mem_fold_start = proc.memory_info().rss
 
     opt_start = time.time()
-    best_params, best_threshold = mq.run_inner_optuna(
+    best_params = mq.run_inner_optuna(
         stage_emb[outer_train_idx], stage_labels[outer_train_idx], seed=seed, n_trials=n_trials)
     opt_time = time.time() - opt_start
-    print(f"   Optuna ({n_trials} trials, {opt_time:.0f}s): {best_params} threshold={best_threshold:.2f}", flush=True)
+    print(f"   Optuna ({n_trials} trials, {opt_time:.0f}s): {best_params}", flush=True)
 
     X_out_train = torch.tensor(stage_emb[outer_train_idx],    dtype=torch.float32)
     X_out_test  = torch.tensor(stage_emb[outer_test_idx],     dtype=torch.float32)
@@ -102,7 +102,7 @@ def worker(seed: int, stage_idx: int, outer_idx: int):
     t_start = time.time()
     outer_metrics, targets, preds, outer_probs = mq.train_one_fold(
         model, optimizer, loss_fn, outer_dl, X_out_test, y_out_test,
-        best_params["epochs"], threshold=best_threshold)
+        best_params["epochs"], threshold=0.5)
     fold_time = time.time() - t_start
 
     outer_metrics["total_mem_mb"] = max(0.0, (proc.memory_info().rss - mem_fold_start) / 1024 / 1024)
@@ -114,7 +114,7 @@ def worker(seed: int, stage_idx: int, outer_idx: int):
                         y_true=targets, y_pred=preds, y_prob=outer_probs, test_idx=outer_test_idx)
 
     out = {"metrics": {k: float(v) for k, v in outer_metrics.items()},
-           "threshold": float(best_threshold), "best_params": best_params,
+           "best_params": best_params,
            "opt_time_s": opt_time, "fold_time_s": fold_time}
     tmp = _fold_json(seed, data_size, outer_idx) + ".tmp"
     with open(tmp, "w") as f:
@@ -160,8 +160,6 @@ def aggregate(seeds):
 
             f1s = stage_metrics["f1"]
             shapiro = [sp_stats.shapiro(f1s)[1]] if len(f1s) >= 3 else []
-            print(f"\nSeed {seed} size {data_size}: mean F1-max threshold = "
-                  f"{np.mean([fd['threshold'] for fd in folds]):.3f}")
             print_stage_report(data_size, seed, stage_metrics, fold_shapiro_ps=shapiro, mann_whitney_p=1.0)
 
             last = np.load(os.path.join(PRED_DIR, f"seed{seed}_size{data_size}_fold{n_outer-1}.npz"))
